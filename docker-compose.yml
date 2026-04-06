@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sqlserver
+    env_file:
+      - .env
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=${DB_PASSWORD}  
+    ports:
+      - "${DB_PORT}:1433"
+
+  db-init:
+    image: mcr.microsoft.com/mssql-tools
+    depends_on:
+      - db
+    env_file:
+      - .env
+    volumes:
+      - ./sql:/sql
+    entrypoint: >
+      /bin/bash -c "
+      sleep 20;
+      /opt/mssql-tools/bin/sqlcmd
+      -S db
+      -U ${DB_USER}
+      -P ${DB_PASSWORD}
+      -i /sql/init.sql;
+      "
+
+  api:
+    build: .
+    container_name: fastapi_app
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+    env_file:
+      - .env
+
+  streamer:
+    build: .
+    container_name: streamer
+    command: python src/main.py
+    depends_on:
+      - db
+    env_file:
+      - .env

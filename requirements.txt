@@ -1,0 +1,5 @@
+yliveticker
+pyodbc
+fastapi
+uvicorn
+python-dotenv
