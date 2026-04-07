@@ -1,50 +1,73 @@
 version: '3.8'
 
 services:
+  # ✅ Lightweight Database (Azure SQL Edge instead of full SQL Server)
   db:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: mcr.microsoft.com/azure-sql-edge:latest
     container_name: sqlserver
-    env_file:
-      - .env
     environment:
-      - ACCEPT_EULA=Y
-      - SA_PASSWORD=${DB_PASSWORD}  
+      - ACCEPT_EULA=1
+      - MSSQL_SA_PASSWORD=${DB_PASSWORD}
+      - MSSQL_PID=Developer
     ports:
       - "${DB_PORT}:1433"
+    volumes:
+      - sql_data:/var/opt/mssql
+    healthcheck:
+      test: /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P ${DB_PASSWORD} -Q "SELECT 1"
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
+  # ✅ Initialize database schema
   db-init:
-    image: mcr.microsoft.com/mssql-tools
+    image: mcr.microsoft.com/azure-sql-edge:latest
     depends_on:
-      - db
-    env_file:
-      - .env
+      db:
+        condition: service_healthy
+    environment:
+      - MSSQL_SA_PASSWORD=${DB_PASSWORD}
     volumes:
       - ./sql:/sql
     entrypoint: >
       /bin/bash -c "
-      sleep 20;
       /opt/mssql-tools/bin/sqlcmd
       -S db
-      -U ${DB_USER}
+      -U sa
       -P ${DB_PASSWORD}
       -i /sql/init.sql;
       "
 
+  # FastAPI Application
   api:
     build: .
     container_name: fastapi_app
     ports:
       - "8000:8000"
     depends_on:
-      - db
-    env_file:
-      - .env
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      - DB_SERVER=db
+      - DB_PORT=1433
+      - DB_DATABASE=StockDB
+      - DB_USER=sa
+      - DB_PASSWORD=${DB_PASSWORD}
 
+  # Real-time Ticker Streamer
   streamer:
     build: .
     container_name: streamer
     command: python src/main.py
     depends_on:
-      - db
-    env_file:
-      - .env
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      - DB_SERVER=db
+      - DB_PORT=1433
+      - DB_DATABASE=StockDB
+      - DB_USER=sa
+      - DB_PASSWORD=${DB_PASSWORD}
+
+volumes:
+  sql_data:
